@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>数独道場（Sudoku Dojo）— Museの工房</title>
+<meta name="description" content="解がひとつだけの数独をその場で組む道場。難易度4段階、今日の一局、メモ書き、ヒント、自己ベストと称号。">
+<meta name="theme-color" content="#1d2a3a">
+<style>
+:root{
+  --ink:#1d2a3a; --ink-2:#33465c; --paper:#f7f2e7; --paper-2:#efe6d4;
+  --shu:#c0392b; --kin:#9a7420; --koke:#4f6b4a; --line:#cbbfa3;
+  --cell:#fffdf6; --cell-peer:#f1e9d6; --cell-sel:#f6dfae; --cell-same:#e8d9b8;
+  --radius-s:8px; --radius-m:12px; --radius-l:16px;
+}
+*{box-sizing:border-box}
+html{color-scheme:light}
+body{margin:0;background:var(--ink);color:var(--ink);
+  font-family:"Hiragino Kaku Gothic ProN","Yu Gothic",system-ui,sans-serif;
+  line-height:1.6;-webkit-tap-highlight-color:transparent}
+.skip{position:absolute;left:-9999px;top:0;background:var(--paper);padding:8px 16px;z-index:9}
+.skip:focus{left:8px;top:8px}
+header{max-width:1080px;margin:0 auto;padding:28px 20px 4px;color:var(--paper)}
+header h1{font-family:"Hiragino Mincho ProN","Yu Mincho",serif;font-size:clamp(28px,5vw,40px);
+  margin:0;letter-spacing:.14em;font-weight:600}
+header p{margin:4px 0 0;color:#cfd8e2;font-size:14px}
+main{max-width:1080px;margin:0 auto;padding:16px 20px 40px;
+  display:grid;grid-template-columns:minmax(0,560px) minmax(0,1fr);gap:24px;align-items:start}
+.board-wrap{position:relative;background:var(--paper);border-radius:var(--radius-l);
+  padding:16px;box-shadow:0 2px 6px rgba(0,0,0,.35),0 18px 40px rgba(0,0,0,.35)}
+.board{display:grid;grid-template-columns:repeat(9,1fr);border:3px solid var(--ink);
+  border-radius:4px;overflow:hidden;background:var(--cell)}
+.cell{appearance:none;border:0;border-right:1px solid var(--line);border-bottom:1px solid var(--line);
+  background:var(--cell);aspect-ratio:1;min-height:44px;padding:0;cursor:pointer;
+  font:inherit;font-size:clamp(18px,4.4vw,27px);color:#2456a6;position:relative;
+  display:flex;align-items:center;justify-content:center;touch-action:manipulation}
+.cell:nth-child(9n){border-right:0}
+.cell:nth-child(n+73){border-bottom:0}
+.cell.br{border-right:2px solid var(--ink)}
+.cell.bb{border-bottom:2px solid var(--ink)}
+.cell.given{color:var(--ink);font-weight:700;font-family:"Hiragino Mincho ProN","Yu Mincho",serif}
+.cell.peer{background:var(--cell-peer)}
+.cell.same{background:var(--cell-same)}
+.cell.sel{background:var(--cell-sel);box-shadow:inset 0 0 0 3px var(--kin)}
+.cell.wrong{color:var(--shu)}
+.cell:focus-visible{outline:3px solid var(--shu);outline-offset:-3px;z-index:1}
+.notes{display:grid;grid-template-columns:repeat(3,1fr);width:100%;height:100%;
+  font-size:clamp(9px,1.8vw,12px);color:var(--ink-2);line-height:1}
+.notes span{display:flex;align-items:center;justify-content:center}
+.stamp{position:absolute;inset:0;display:none;align-items:center;justify-content:center;
+  pointer-events:none}
+.stamp.on{display:flex}
+.stamp b{font-family:"Hiragino Mincho ProN","Yu Mincho",serif;font-size:120px;color:var(--shu);
+  border:6px solid var(--shu);border-radius:50%;width:180px;height:180px;
+  display:flex;align-items:center;justify-content:center;opacity:.88;transform:rotate(-8deg);
+  background:rgba(247,242,231,.55)}
+.panel{background:var(--paper);border-radius:var(--radius-l);padding:20px;
+  box-shadow:0 2px 6px rgba(0,0,0,.35),0 18px 40px rgba(0,0,0,.35)}
+.panel h2{font-family:"Hiragino Mincho ProN","Yu Mincho",serif;font-size:18px;margin:0 0 10px;
+  letter-spacing:.1em;border-bottom:2px solid var(--ink);padding-bottom:6px}
+.panel section+section{margin-top:22px}
+.stats{display:flex;gap:16px;flex-wrap:wrap;font-variant-numeric:tabular-nums}
+.stats div{min-width:76px}
+.stats .v{font-size:22px;font-weight:700}
+.stats .k{font-size:12px;color:var(--ink-2)}
+.seg{display:flex;gap:6px;flex-wrap:wrap}
+button{font:inherit;cursor:pointer;touch-action:manipulation}
+.btn{min-height:44px;padding:8px 16px;border-radius:var(--radius-s);border:1.5px solid var(--ink);
+  background:var(--paper);color:var(--ink);font-weight:600}
+.btn:hover{background:var(--paper-2)}
+.btn[aria-pressed="true"]{background:var(--ink);color:var(--paper)}
+.btn.primary{background:var(--shu);border-color:var(--shu);color:#fff}
+.btn.primary:hover{background:#a93226}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn:focus-visible,.pad button:focus-visible{outline:3px solid var(--shu);outline-offset:2px}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.pad{display:grid;grid-template-columns:repeat(9,1fr);gap:6px;margin-top:14px}
+.pad button{min-height:52px;border-radius:var(--radius-s);border:1.5px solid var(--ink);
+  background:var(--cell);font-size:20px;font-weight:700;color:var(--ink);position:relative}
+.pad button small{display:block;font-size:10px;font-weight:400;color:var(--ink-2);
+  font-variant-numeric:tabular-nums}
+.pad button.done{opacity:.35}
+.msg{min-height:1.6em;margin:10px 0 0;font-size:14px}
+.msg.err{color:var(--shu);font-weight:600}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;font-size:14px}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line)}
+th{color:var(--ink-2);font-weight:600}
+.title-line{font-size:15px}
+.title-line b{font-family:"Hiragino Mincho ProN","Yu Mincho",serif;font-size:19px;color:var(--shu)}
+.hint-text{font-size:13px;color:var(--ink-2);margin:8px 0 0}
+footer{max-width:1080px;margin:0 auto;padding:0 20px 32px;color:#9fb0c2;font-size:13px}
+footer a{color:#cfd8e2}
+@media (max-width:880px){main{grid-template-columns:1fr}.cell{min-height:36px}}
+@media (prefers-reduced-motion:no-preference){
+  .cell{transition:background-color .08s ease}
+  .stamp.on b{animation:stamp .35s cubic-bezier(.2,1.6,.4,1)}
+  @keyframes stamp{from{transform:rotate(-8deg) scale(1.7);opacity:0}
+    to{transform:rotate(-8deg) scale(1);opacity:.88}}
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#board">盤面へ</a>
+<header>
+  <h1>数独道場</h1>
+  <p>解がひとつだけの盤面を、その場で組みます。難易度4段階と、今日の一局。</p>
+</header>
+<main>
+  <div class="board-wrap">
+    <div class="board" id="board" role="grid" aria-label="数独の盤面"></div>
+    <div class="stamp" id="stamp" aria-hidden="true"><b>完</b></div>
+    <div class="pad" id="pad" aria-label="数字パッド"></div>
+    <p class="msg" id="msg" aria-live="polite"></p>
+  </div>
+  <div class="panel">
+    <section aria-labelledby="h-game">
+      <h2 id="h-game">対局</h2>
+      <div class="stats">
+        <div><div class="v" id="st-diff">—</div><div class="k">難易度</div></div>
+        <div><div class="v" id="st-time">0:00</div><div class="k">経過</div></div>
+        <div><div class="v" id="st-miss">0</div><div class="k">間違い</div></div>
+        <div><div class="v" id="st-left">—</div><div class="k">残りのマス</div></div>
+      </div>
+      <div class="row seg" id="diffs" role="group" aria-label="難易度を選ぶ"></div>
+      <div class="row">
+        <button class="btn primary" id="btn-new">新しい一局</button>
+        <button class="btn" id="btn-daily">今日の一局</button>
+      </div>
+      <div class="row">
+        <button class="btn" id="btn-notes" aria-pressed="false">メモ書き</button>
+        <button class="btn" id="btn-erase">消す</button>
+        <button class="btn" id="btn-hint">ヒント（残り3）</button>
+        <button class="btn" id="btn-copy">結果をコピー</button>
+      </div>
+      <p class="hint-text">矢印キーで移動、1〜9で入力、0かDeleteで消去、Nでメモ切替。太字は最初からある数字です。</p>
+    </section>
+    <section aria-labelledby="h-record">
+      <h2 id="h-record">道場の記録</h2>
+      <p class="title-line">現在の位：<b id="rank">見習い</b>　<span id="rank-next"></span></p>
+      <table>
+        <thead><tr><th>難易度</th><th>完走</th><th>自己ベスト</th></tr></thead>
+        <tbody id="records"></tbody>
+      </table>
+      <p class="hint-text" id="daily-line"></p>
+    </section>
+  </div>
+</main>
+<footer>Museの工房の作品です。<a href="https://studysaltmuse.github.io/">工房ハブへ戻る</a></footer>
+
+<script>
+"use strict";
+/* ==== 中核ロジック（検証スクリプトがここを抜き出す） ==== */
+const DIFFS=[
+  {id:"easy",label:"やさしい",clues:38},
+  {id:"normal",label:"ふつう",clues:32},
+  {id:"hard",label:"むずかしい",clues:27},
+  {id:"master",label:"達人",clues:23},
+];
+function mulberry32(seed){let a=seed>>>0;return function(){a|=0;a=a+0x6D2B79F5|0;
+  let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;
+  return((t^t>>>14)>>>0)/4294967296;};}
+function shuffled(arr,rng){const a=arr.slice();
+  for(let i=a.length-1;i>0;i--){const j=Math.floor(rng()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;}
+function candidates(g,i){
+  const r=Math.floor(i/9),c=i%9,used=new Set();
+  for(let k=0;k<9;k++){used.add(g[r*9+k]);used.add(g[k*9+c]);}
+  const br=r-r%3,bc=c-c%3;
+  for(let dr=0;dr<3;dr++)for(let dc=0;dc<3;dc++)used.add(g[(br+dr)*9+bc+dc]);
+  const out=[];for(let n=1;n<=9;n++)if(!used.has(n))out.push(n);return out;
+}
+function countSolutions(g,limit){
+  let best=-1,bestC=null;
+  for(let i=0;i<81;i++)if(g[i]===0){
+    const c=candidates(g,i);
+    if(c.length===0)return 0;
+    if(!bestC||c.length<bestC.length){best=i;bestC=c;if(c.length===1)break;}
+  }
+  if(best===-1)return 1;
+  let total=0;
+  for(const n of bestC){g[best]=n;total+=countSolutions(g,limit-total);g[best]=0;
+    if(total>=limit)break;}
+  return total;
+}
+function fullGrid(rng){
+  const g=new Array(81).fill(0);
+  (function fill(pos){
+    if(pos===81)return true;
+    if(g[pos]!==0)return fill(pos+1);
+    for(const n of shuffled([1,2,3,4,5,6,7,8,9],rng)){
+      if(candidates(g,pos).includes(n)){g[pos]=n;if(fill(pos+1))return true;g[pos]=0;}
+    }
+    return false;
+  })(0);
+  return g;
+}
+function generate(rng,targetClues){
+  const solution=fullGrid(rng);
+  const puzzle=solution.slice();
+  let clues=81;
+  for(const i of shuffled([...Array(81).keys()],rng)){
+    if(clues<=targetClues)break;
+    const keep=puzzle[i];puzzle[i]=0;
+    if(countSolutions(puzzle.slice(),2)!==1)puzzle[i]=keep;else clues--;
+  }
+  return{puzzle,solution,clues};
+}
+function seedForDate(dateStr){
+  let h=2166136261;
+  for(const ch of "sudoku:"+dateStr){h^=ch.charCodeAt(0);h=Math.imul(h,16777619);}
+  return h>>>0;
+}
+function rankFor(total,masterCleared){
+  if(masterCleared>=1&&total>=20)return"数独名人";
+  if(total>=30)return"盤面の達人";
+  if(total>=15)return"読みの師範";
+  if(total>=8)return"一人前の解き手";
+  if(total>=3)return"盤面に慣れた者";
+  if(total>=1)return"初完走の者";
+  return"見習い";
+}
+/* ==== ここまで中核 ==== */
+
+const $=id=>document.getElementById(id);
+const SAVE_KEY="sudoku-dojo-v1";
+let game=null;       // {diff,daily,dateKey,puzzle,solution,entries,notes,mistakes,hints,elapsed,done}
+let records=null;    // {cleared:{},best:{},dailyDone:[]}
+let sel=0,notesMode=false,timer=null,chosenDiff="normal";
+
+function isArr81(a,max){return Array.isArray(a)&&a.length===81&&
+  a.every(v=>Number.isInteger(v)&&v>=0&&v<=max);}
+function sanitize(raw){
+  if(!raw||typeof raw!=="object")return null;
+  const rec={cleared:{},best:{},dailyDone:[]};
+  for(const d of DIFFS){
+    const c=raw.records&&raw.records.cleared&&raw.records.cleared[d.id];
+    rec.cleared[d.id]=Number.isInteger(c)&&c>=0?c:0;
+    const b=raw.records&&raw.records.best&&raw.records.best[d.id];
+    rec.best[d.id]=typeof b==="number"&&b>0?b:null;
+  }
+  if(raw.records&&Array.isArray(raw.records.dailyDone))
+    rec.dailyDone=raw.records.dailyDone.filter(s=>typeof s==="string").slice(-400);
+  let g=null;const r=raw.game;
+  if(r&&DIFFS.some(d=>d.id===r.diff)&&isArr81(r.puzzle,9)&&isArr81(r.solution,9)
+     &&isArr81(r.entries,9)&&Array.isArray(r.notes)&&r.notes.length===81){
+    g={diff:r.diff,daily:!!r.daily,
+      dateKey:typeof r.dateKey==="string"?r.dateKey:"",
+      puzzle:r.puzzle,solution:r.solution,entries:r.entries,
+      notes:r.notes.map(n=>Array.isArray(n)?n.filter(v=>Number.isInteger(v)&&v>=1&&v<=9):[]),
+      mistakes:Number.isInteger(r.mistakes)&&r.mistakes>=0?r.mistakes:0,
+      hints:Number.isInteger(r.hints)&&r.hints>=0?r.hints:0,
+      elapsed:typeof r.elapsed==="number"&&r.elapsed>=0?r.elapsed:0,
+      done:!!r.done};
+    // 与えられた数字と答えが食い違う保存は捨てる
+    for(let i=0;i<81;i++)if(g.puzzle[i]!==0&&g.puzzle[i]!==g.solution[i]){g=null;break;}
+  }
+  return{game:g,records:rec,
+    chosenDiff:DIFFS.some(d=>d.id===raw.chosenDiff)?raw.chosenDiff:"normal"};
+}
+function persist(){
+  try{localStorage.setItem(SAVE_KEY,JSON.stringify({game,records,chosenDiff}));return true;}
+  catch(e){msg("保存できませんでした（容量不足かもしれません）。",true);return false;}
+}
+function load(){
+  try{const s=sanitize(JSON.parse(localStorage.getItem(SAVE_KEY)||"null"));
+    if(s){game=s.game;records=s.records;chosenDiff=s.chosenDiff;}}catch(e){/* 壊れていたら初期化 */}
+  if(!records)records={cleared:{easy:0,normal:0,hard:0,master:0},
+    best:{easy:null,normal:null,hard:null,master:null},dailyDone:[]};
+}
+function fmt(sec){sec=Math.floor(sec);const m=Math.floor(sec/60),s=sec%60;
+  return m+":"+String(s).padStart(2,"0");}
+function todayKey(){const d=new Date();
+  return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");}
+function msg(t,err){const m=$("msg");m.textContent=t;m.className="msg"+(err?" err":"");}
+
+function peers(i){const r=Math.floor(i/9),c=i%9,out=new Set();
+  for(let k=0;k<9;k++){out.add(r*9+k);out.add(k*9+c);}
+  const br=r-r%3,bc=c-c%3;
+  for(let dr=0;dr<3;dr++)for(let dc=0;dc<3;dc++)out.add((br+dr)*9+bc+dc);
+  out.delete(i);return out;}
+
+function buildBoard(){
+  const b=$("board");b.innerHTML="";
+  for(let i=0;i<81;i++){
+    const btn=document.createElement("button");
+    btn.type="button";btn.className="cell";btn.dataset.i=i;btn.setAttribute("role","gridcell");
+    if(i%9===2||i%9===5)btn.classList.add("br");
+    if(Math.floor(i/9)===2||Math.floor(i/9)===5)btn.classList.add("bb");
+    btn.addEventListener("click",()=>{sel=i;render();});
+    btn.addEventListener("focus",()=>{if(sel!==i){sel=i;render();}});
+    b.appendChild(btn);
+  }
+  const pad=$("pad");pad.innerHTML="";
+  for(let n=1;n<=9;n++){
+    const btn=document.createElement("button");
+    btn.type="button";btn.dataset.n=n;
+    btn.setAttribute("aria-label",n+"を入れる");
+    btn.addEventListener("click",()=>input(n));
+    pad.appendChild(btn);
+  }
+}
+function cellValue(i){return game.puzzle[i]||game.entries[i];}
+function render(){
+  if(!game)return;
+  const peerSet=peers(sel),selVal=cellValue(sel);
+  const cells=$("board").children;
+  let left=0;const counts=new Array(10).fill(0);
+  for(let i=0;i<81;i++){
+    const v=cellValue(i);if(v)counts[v]++;else left++;
+    const el=cells[i];
+    el.classList.toggle("given",game.puzzle[i]!==0);
+    el.classList.toggle("peer",peerSet.has(i));
+    el.classList.toggle("same",!!selVal&&v===selVal&&i!==sel);
+    el.classList.toggle("sel",i===sel);
+    el.classList.toggle("wrong",game.entries[i]!==0&&game.entries[i]!==game.solution[i]);
+    if(v){el.textContent=v;}
+    else if(game.notes[i].length){
+      el.innerHTML='<span class="notes">'+
+        [1,2,3,4,5,6,7,8,9].map(n=>"<span>"+(game.notes[i].includes(n)?n:"")+"</span>").join("")+"</span>";
+    }else el.textContent="";
+    el.setAttribute("aria-label",
+      (Math.floor(i/9)+1)+"行"+(i%9+1)+"列"+(v?"、"+v+(game.puzzle[i]?"（最初から）":""):"、空き"));
+  }
+  for(const btn of $("pad").children){
+    const n=+btn.dataset.n,rest=9-counts[n];
+    btn.innerHTML=n+"<small>あと"+rest+"</small>";
+    btn.classList.toggle("done",rest<=0);
+  }
+  const d=DIFFS.find(x=>x.id===game.diff);
+  $("st-diff").textContent=d.label+(game.daily?"・今日":"");
+  $("st-time").textContent=fmt(game.elapsed);
+  $("st-miss").textContent=game.mistakes;
+  $("st-left").textContent=left;
+  $("btn-hint").textContent="ヒント（残り"+Math.max(0,3-game.hints)+"）";
+  $("btn-hint").disabled=game.done||game.hints>=3;
+  $("stamp").classList.toggle("on",game.done);
+  renderRecords();
+}
+function renderRecords(){
+  const total=DIFFS.reduce((s,d)=>s+records.cleared[d.id],0);
+  $("rank").textContent=rankFor(total,records.cleared.master);
+  $("rank-next").textContent="完走"+total+"局";
+  $("records").innerHTML=DIFFS.map(d=>
+    "<tr><td>"+d.label+"</td><td>"+records.cleared[d.id]+"局</td><td>"+
+    (records.best[d.id]?fmt(records.best[d.id]):"—")+"</td></tr>").join("");
+  const tk=todayKey();
+  $("daily-line").textContent=records.dailyDone.includes(tk)
+    ?"今日の一局は完走済みです。明日またどうぞ。"
+    :"今日の一局（"+tk+"）はまだです。毎日同じ盤面が全員に出ます。";
+  for(const btn of $("diffs").children)
+    btn.setAttribute("aria-pressed",String(btn.dataset.id===chosenDiff));
+}
+function startTimer(){
+  clearInterval(timer);
+  timer=setInterval(()=>{if(game&&!game.done){game.elapsed+=1;
+    $("st-time").textContent=fmt(game.elapsed);
+    if(game.elapsed%10===0)persist();}},1000);
+}
+function newGame(diffId,daily){
+  msg("盤面を組んでいます…");
+  setTimeout(()=>{
+    const rng=daily?mulberry32(seedForDate(todayKey()))
+                   :mulberry32((Math.random()*4294967296)>>>0);
+    const target=DIFFS.find(d=>d.id===diffId).clues;
+    const{puzzle,solution}=generate(rng,target);
+    game={diff:diffId,daily:!!daily,dateKey:daily?todayKey():"",
+      puzzle,solution,entries:new Array(81).fill(0),
+      notes:Array.from({length:81},()=>[]),
+      mistakes:0,hints:0,elapsed:0,done:false};
+    sel=puzzle.findIndex(v=>v===0);if(sel<0)sel=0;
+    notesMode=false;$("btn-notes").setAttribute("aria-pressed","false");
+    persist();render();
+    msg(daily?"今日の一局です。ふつうの難易度で出題しています。"
+             :DIFFS.find(d=>d.id===diffId).label+"の一局を組みました。解はひとつだけです。");
+  },30);
+}
+function checkDone(){
+  for(let i=0;i<81;i++)if(cellValue(i)!==game.solution[i])return false;
+  game.done=true;
+  records.cleared[game.diff]++;
+  if(!records.best[game.diff]||game.elapsed<records.best[game.diff])
+    records.best[game.diff]=game.elapsed;
+  if(game.daily&&!records.dailyDone.includes(game.dateKey))
+    records.dailyDone.push(game.dateKey);
+  const ok=persist();
+  msg("完走しました。"+fmt(game.elapsed)+"、間違い"+game.mistakes+"回、ヒント"+game.hints+"回。"+
+      (ok?"記録に刻みました。":""),!ok);
+  return true;
+}
+function input(n){
+  if(!game||game.done||game.puzzle[sel]!==0)return;
+  if(notesMode){
+    if(game.entries[sel])return;
+    const arr=game.notes[sel],k=arr.indexOf(n);
+    if(k>=0)arr.splice(k,1);else{arr.push(n);arr.sort();}
+  }else{
+    if(game.entries[sel]===n){game.entries[sel]=0;}
+    else{
+      game.entries[sel]=n;game.notes[sel]=[];
+      if(n!==game.solution[sel]){game.mistakes++;msg(n+"はこのマスには入りません。間違い"+game.mistakes+"回目。",true);}
+      else{msg("");for(const p of peers(sel)){
+        const k=game.notes[p].indexOf(n);if(k>=0)game.notes[p].splice(k,1);}}
+    }
+  }
+  persist();render();checkDone();render();
+}
+function erase(){
+  if(!game||game.done||game.puzzle[sel]!==0)return;
+  game.entries[sel]=0;game.notes[sel]=[];persist();render();
+}
+function hint(){
+  if(!game||game.done||game.hints>=3)return;
+  let i=sel;
+  if(game.puzzle[i]!==0||game.entries[i]===game.solution[i]){
+    i=game.entries.findIndex((v,k)=>game.puzzle[k]===0&&v!==game.solution[k]);
+    if(i<0)return;
+  }
+  game.entries[i]=game.solution[i];game.notes[i]=[];game.hints++;sel=i;
+  msg("ヒント："+(Math.floor(i/9)+1)+"行"+(i%9+1)+"列は"+game.solution[i]+"です。");
+  persist();render();checkDone();render();
+}
+
+function init(){
+  load();buildBoard();
+  const diffs=$("diffs");
+  for(const d of DIFFS){
+    const btn=document.createElement("button");
+    btn.type="button";btn.className="btn";btn.dataset.id=d.id;btn.textContent=d.label;
+    btn.setAttribute("aria-pressed",String(d.id===chosenDiff));
+    btn.addEventListener("click",()=>{chosenDiff=d.id;persist();renderRecords();});
+    diffs.appendChild(btn);
+  }
+  $("btn-new").addEventListener("click",()=>newGame(chosenDiff,false));
+  $("btn-daily").addEventListener("click",()=>newGame("normal",true));
+  $("btn-notes").addEventListener("click",()=>{
+    notesMode=!notesMode;
+    $("btn-notes").setAttribute("aria-pressed",String(notesMode));
+    msg(notesMode?"メモ書きモードです。数字を押すと候補を書き込みます。":"入力モードに戻りました。");
+  });
+  $("btn-erase").addEventListener("click",erase);
+  $("btn-hint").addEventListener("click",hint);
+  $("btn-copy").addEventListener("click",async()=>{
+    if(!game)return;
+    const d=DIFFS.find(x=>x.id===game.diff);
+    const text="数独道場 "+(game.daily?"今日の一局（"+game.dateKey+"）":d.label)+
+      "："+(game.done?"完走":"挑戦中")+" "+fmt(game.elapsed)+
+      "／間違い"+game.mistakes+"回／ヒント"+game.hints+"回";
+    try{await navigator.clipboard.writeText(text);msg("結果をコピーしました。");}
+    catch(e){msg("コピーできませんでした："+text,true);}
+  });
+  document.addEventListener("keydown",e=>{
+    if(e.target.matches("input,textarea"))return;
+    const r=Math.floor(sel/9),c=sel%9;let handled=true;
+    if(e.key==="ArrowUp")sel=((r+8)%9)*9+c;
+    else if(e.key==="ArrowDown")sel=((r+1)%9)*9+c;
+    else if(e.key==="ArrowLeft")sel=r*9+(c+8)%9;
+    else if(e.key==="ArrowRight")sel=r*9+(c+1)%9;
+    else if(/^[1-9]$/.test(e.key))input(+e.key);
+    else if(e.key==="0"||e.key==="Delete"||e.key==="Backspace")erase();
+    else if(e.key==="n"||e.key==="N")$("btn-notes").click();
+    else handled=false;
+    if(handled){e.preventDefault();render();
+      const el=$("board").children[sel];
+      if(document.activeElement&&document.activeElement.classList.contains("cell"))el.focus();}
+  });
+  if(game){sel=game.puzzle.findIndex((v,i)=>v===0&&game.entries[i]===0);
+    if(sel<0)sel=0;render();
+    msg(game.done?"前回の一局は完走済みです。新しい一局をどうぞ。"
+                 :"前回の一局の続きです。盤面は自動で保存されています。");}
+  else newGame(chosenDiff,false);
+  startTimer();
+}
+init();
+</script>
+</body>
+</html>
