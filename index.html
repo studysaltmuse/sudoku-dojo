@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>数独道場（Sudoku Dojo）— Museの工房</title>
-<meta name="description" content="解がひとつだけの数独をその場で組む道場。難易度4段階、今日の一局、メモ書き、ヒント、自己ベストと称号。">
+<meta name="description" content="解がひとつだけの数独をその場で組む道場。難易度4段階、今日の一局、メモ書き、手筋ヒント、ひとつ戻す、一時停止、自己ベストと称号。">
 <meta name="theme-color" content="#1d2a3a">
 <style>
 :root{
@@ -47,6 +47,10 @@ main{max-width:1080px;margin:0 auto;padding:16px 20px 40px;
 .notes{display:grid;grid-template-columns:repeat(3,1fr);width:100%;height:100%;
   font-size:clamp(9px,1.8vw,12px);color:var(--ink-2);line-height:1}
 .notes span{display:flex;align-items:center;justify-content:center}
+.board-wrap.paused .board,.board-wrap.paused .pad{filter:blur(9px);pointer-events:none}
+.pause-veil{position:absolute;inset:16px;display:none;align-items:center;justify-content:center;z-index:2;text-align:center}
+.board-wrap.paused .pause-veil{display:flex}
+.pause-veil b{font-family:"Hiragino Mincho ProN","Yu Mincho",serif;font-size:28px;letter-spacing:.2em;background:var(--paper);border:2px solid var(--ink);border-radius:12px;padding:14px 22px}
 .stamp{position:absolute;inset:0;display:none;align-items:center;justify-content:center;
   pointer-events:none}
 .stamp.on{display:flex}
@@ -109,6 +113,7 @@ footer a{color:#cfd8e2}
   <div class="board-wrap">
     <div class="board" id="board" role="grid" aria-label="数独の盤面"></div>
     <div class="stamp" id="stamp" aria-hidden="true"><b>完</b></div>
+    <div class="pause-veil" aria-hidden="true"><b>一時停止中</b></div>
     <div class="pad" id="pad" aria-label="数字パッド"></div>
     <p class="msg" id="msg" aria-live="polite"></p>
   </div>
@@ -129,10 +134,13 @@ footer a{color:#cfd8e2}
       <div class="row">
         <button class="btn" id="btn-notes" aria-pressed="false">メモ書き</button>
         <button class="btn" id="btn-erase">消す</button>
-        <button class="btn" id="btn-hint">ヒント（残り3）</button>
+        <button class="btn" id="btn-undo">ひとつ戻す</button>
+        <button class="btn" id="btn-technique">手筋を教わる</button>
+        <button class="btn" id="btn-hint">答えヒント（残り3）</button>
+        <button class="btn" id="btn-pause" aria-pressed="false">一時停止</button>
         <button class="btn" id="btn-copy">結果をコピー</button>
       </div>
-      <p class="hint-text">矢印キーで移動、1〜9で入力、0かDeleteで消去、Nでメモ切替。太字は最初からある数字です。</p>
+      <p class="hint-text">矢印キーで移動、1〜9で入力、0かDeleteで消去、Nでメモ切替、Ctrl+Zでひとつ戻す、Pで一時停止。手筋は答えを入れず、次の一手の理由だけ教えます。タブを離れると自動で一時停止します。太字は最初からある数字です。</p>
     </section>
     <section aria-labelledby="h-record">
       <h2 id="h-record">道場の記録</h2>
@@ -209,6 +217,22 @@ function seedForDate(dateStr){
   for(const ch of "sudoku:"+dateStr){h^=ch.charCodeAt(0);h=Math.imul(h,16777619);}
   return h>>>0;
 }
+function findTechnique(values){
+  const cand=values.map((v,i)=>v?[]:candidates(values,i));
+  for(let i=0;i<81;i++)if(!values[i]&&cand[i].length===1)
+    return{type:"naked",i,n:cand[i][0]};
+  const units=[];
+  for(let r=0;r<9;r++)units.push({label:(r+1)+"行",cells:[...Array(9).keys()].map(c=>r*9+c)});
+  for(let c=0;c<9;c++)units.push({label:(c+1)+"列",cells:[...Array(9).keys()].map(r=>r*9+c)});
+  for(let br=0;br<3;br++)for(let bc=0;bc<3;bc++)
+    units.push({label:"左上から数えて"+(br*3+bc+1)+"番目の箱",
+      cells:[0,1,2].flatMap(dr=>[0,1,2].map(dc=>(br*3+dr)*9+bc*3+dc))});
+  for(const u of units)for(let n=1;n<=9;n++){
+    const places=u.cells.filter(i=>!values[i]&&cand[i].includes(n));
+    if(places.length===1)return{type:"hidden",i:places[0],n,unit:u.label};
+  }
+  return null;
+}
 function rankFor(total,masterCleared){
   if(masterCleared>=1&&total>=20)return"数独名人";
   if(total>=30)return"盤面の達人";
@@ -224,7 +248,7 @@ const $=id=>document.getElementById(id);
 const SAVE_KEY="sudoku-dojo-v1";
 let game=null;       // {diff,daily,dateKey,puzzle,solution,entries,notes,mistakes,hints,elapsed,done}
 let records=null;    // {cleared:{},best:{},dailyDone:[]}
-let sel=0,notesMode=false,timer=null,chosenDiff="normal";
+let sel=0,notesMode=false,timer=null,chosenDiff="normal",history=[];
 
 function isArr81(a,max){return Array.isArray(a)&&a.length===81&&
   a.every(v=>Number.isInteger(v)&&v>=0&&v<=max);}
@@ -245,11 +269,11 @@ function sanitize(raw){
     g={diff:r.diff,daily:!!r.daily,
       dateKey:typeof r.dateKey==="string"?r.dateKey:"",
       puzzle:r.puzzle,solution:r.solution,entries:r.entries,
-      notes:r.notes.map(n=>Array.isArray(n)?n.filter(v=>Number.isInteger(v)&&v>=1&&v<=9):[]),
+      notes:r.notes.map(n=>Array.isArray(n)?[...new Set(n.filter(v=>Number.isInteger(v)&&v>=1&&v<=9))].sort((a,b)=>a-b):[]),
       mistakes:Number.isInteger(r.mistakes)&&r.mistakes>=0?r.mistakes:0,
       hints:Number.isInteger(r.hints)&&r.hints>=0?r.hints:0,
       elapsed:typeof r.elapsed==="number"&&r.elapsed>=0?r.elapsed:0,
-      done:!!r.done};
+      done:!!r.done,paused:!!r.paused&&!r.done,counted:!!r.counted||!!r.done};
     // 与えられた数字と答えが食い違う保存は捨てる
     for(let i=0;i<81;i++)if(g.puzzle[i]!==0&&g.puzzle[i]!==g.solution[i]){g=null;break;}
   }
@@ -330,7 +354,12 @@ function render(){
   $("st-time").textContent=fmt(game.elapsed);
   $("st-miss").textContent=game.mistakes;
   $("st-left").textContent=left;
-  $("btn-hint").textContent="ヒント（残り"+Math.max(0,3-game.hints)+"）";
+  $("btn-hint").textContent="答えヒント（残り"+Math.max(0,3-game.hints)+"）";
+  $("btn-undo").disabled=!history.length;
+  $("btn-pause").textContent=game.paused?"再開する":"一時停止";
+  $("btn-pause").setAttribute("aria-pressed",String(!!game.paused));
+  $("btn-pause").disabled=game.done;
+  document.querySelector(".board-wrap").classList.toggle("paused",!!game.paused);
   $("btn-hint").disabled=game.done||game.hints>=3;
   $("stamp").classList.toggle("on",game.done);
   renderRecords();
@@ -351,7 +380,7 @@ function renderRecords(){
 }
 function startTimer(){
   clearInterval(timer);
-  timer=setInterval(()=>{if(game&&!game.done){game.elapsed+=1;
+  timer=setInterval(()=>{if(game&&!game.done&&!game.paused){game.elapsed+=1;
     $("st-time").textContent=fmt(game.elapsed);
     if(game.elapsed%10===0)persist();}},1000);
 }
@@ -365,7 +394,8 @@ function newGame(diffId,daily){
     game={diff:diffId,daily:!!daily,dateKey:daily?todayKey():"",
       puzzle,solution,entries:new Array(81).fill(0),
       notes:Array.from({length:81},()=>[]),
-      mistakes:0,hints:0,elapsed:0,done:false};
+      mistakes:0,hints:0,elapsed:0,done:false,paused:false,counted:false};
+    history=[];
     sel=puzzle.findIndex(v=>v===0);if(sel<0)sel=0;
     notesMode=false;$("btn-notes").setAttribute("aria-pressed","false");
     persist();render();
@@ -375,19 +405,57 @@ function newGame(diffId,daily){
 }
 function checkDone(){
   for(let i=0;i<81;i++)if(cellValue(i)!==game.solution[i])return false;
-  game.done=true;
-  records.cleared[game.diff]++;
-  if(!records.best[game.diff]||game.elapsed<records.best[game.diff])
-    records.best[game.diff]=game.elapsed;
-  if(game.daily&&!records.dailyDone.includes(game.dateKey))
-    records.dailyDone.push(game.dateKey);
+  game.done=true;game.paused=false;
+  const dailyReplay=game.daily&&records.dailyDone.includes(game.dateKey);
+  if(!game.counted&&!dailyReplay){
+    records.cleared[game.diff]++;
+    if(!records.best[game.diff]||game.elapsed<records.best[game.diff])
+      records.best[game.diff]=game.elapsed;
+  }
+  game.counted=true;
+  if(game.daily&&!dailyReplay)records.dailyDone.push(game.dateKey);
   const ok=persist();
-  msg("完走しました。"+fmt(game.elapsed)+"、間違い"+game.mistakes+"回、ヒント"+game.hints+"回。"+
-      (ok?"記録に刻みました。":""),!ok);
+  msg("完走しました。"+fmt(game.elapsed)+"、間違い"+game.mistakes+"回、答えヒント"+game.hints+"回。"+
+      (ok?(dailyReplay?"今日の一局の再挑戦なので、完走数は増やしていません。":"記録に刻みました。"):""),!ok);
   return true;
 }
+function pushHistory(){
+  history.push({entries:game.entries.slice(),
+    notes:game.notes.map(n=>n.slice()),mistakes:game.mistakes,
+    hints:game.hints,sel});
+  if(history.length>80)history.shift();
+}
+function undo(){
+  if(!game||!history.length)return;
+  const h=history.pop();
+  game.entries=h.entries;game.notes=h.notes;game.mistakes=h.mistakes;
+  game.hints=h.hints;sel=h.sel;game.done=false;game.paused=false;
+  msg("ひとつ戻しました。");persist();render();
+}
+function technique(){
+  if(!game||game.done||game.paused)return;
+  const wrong=game.entries.findIndex((v,i)=>v&&v!==game.solution[i]);
+  if(wrong>=0){sel=wrong;render();
+    msg("まず赤い数字を直しましょう。間違った数字があると手筋が読めません。",true);return;}
+  const values=game.puzzle.map((v,i)=>v||game.entries[i]);
+  const t=findTechnique(values);
+  if(!t){msg("いま単独候補（ネイキッド／ヒドゥン・シングル）では進めません。メモを書き、候補が2つだけのマスから絞ってみてください。");return;}
+  sel=t.i;render();
+  const where=(Math.floor(t.i/9)+1)+"行"+(t.i%9+1)+"列";
+  msg(t.type==="naked"
+    ?"手筋："+where+"は、行・列・箱の数字を除くと候補が"+t.n+"だけです。自分で入れてみてください。"
+    :"手筋："+t.unit+"で"+t.n+"が入れるのは"+where+"だけです。自分で入れてみてください。");
+}
+function togglePause(auto){
+  if(!game||game.done)return;
+  game.paused=!game.paused;
+  msg(game.paused?(auto?"タブを離れたので一時停止しました。再開ボタンで続きをどうぞ。":"一時停止しました。盤面は隠れています。")
+                 :"再開しました。");
+  persist();render();
+}
 function input(n){
-  if(!game||game.done||game.puzzle[sel]!==0)return;
+  if(!game||game.done||game.paused||game.puzzle[sel]!==0)return;
+  pushHistory();
   if(notesMode){
     if(game.entries[sel])return;
     const arr=game.notes[sel],k=arr.indexOf(n);
@@ -404,18 +472,19 @@ function input(n){
   persist();render();checkDone();render();
 }
 function erase(){
-  if(!game||game.done||game.puzzle[sel]!==0)return;
-  game.entries[sel]=0;game.notes[sel]=[];persist();render();
+  if(!game||game.done||game.paused||game.puzzle[sel]!==0)return;
+  if(!game.entries[sel]&&!game.notes[sel].length)return;
+  pushHistory();game.entries[sel]=0;game.notes[sel]=[];persist();render();
 }
 function hint(){
-  if(!game||game.done||game.hints>=3)return;
+  if(!game||game.done||game.paused||game.hints>=3)return;
   let i=sel;
   if(game.puzzle[i]!==0||game.entries[i]===game.solution[i]){
     i=game.entries.findIndex((v,k)=>game.puzzle[k]===0&&v!==game.solution[k]);
     if(i<0)return;
   }
-  game.entries[i]=game.solution[i];game.notes[i]=[];game.hints++;sel=i;
-  msg("ヒント："+(Math.floor(i/9)+1)+"行"+(i%9+1)+"列は"+game.solution[i]+"です。");
+  pushHistory();game.entries[i]=game.solution[i];game.notes[i]=[];game.hints++;sel=i;
+  msg("答えヒント："+(Math.floor(i/9)+1)+"行"+(i%9+1)+"列は"+game.solution[i]+"です。");
   persist();render();checkDone();render();
 }
 
@@ -437,13 +506,18 @@ function init(){
     msg(notesMode?"メモ書きモードです。数字を押すと候補を書き込みます。":"入力モードに戻りました。");
   });
   $("btn-erase").addEventListener("click",erase);
+  $("btn-undo").addEventListener("click",undo);
+  $("btn-technique").addEventListener("click",technique);
+  $("btn-pause").addEventListener("click",()=>togglePause(false));
+  document.addEventListener("visibilitychange",()=>{
+    if(document.hidden&&game&&!game.done&&!game.paused)togglePause(true);});
   $("btn-hint").addEventListener("click",hint);
   $("btn-copy").addEventListener("click",async()=>{
     if(!game)return;
     const d=DIFFS.find(x=>x.id===game.diff);
     const text="数独道場 "+(game.daily?"今日の一局（"+game.dateKey+"）":d.label)+
       "："+(game.done?"完走":"挑戦中")+" "+fmt(game.elapsed)+
-      "／間違い"+game.mistakes+"回／ヒント"+game.hints+"回";
+      "／間違い"+game.mistakes+"回／答えヒント"+game.hints+"回";
     try{await navigator.clipboard.writeText(text);msg("結果をコピーしました。");}
     catch(e){msg("コピーできませんでした："+text,true);}
   });
@@ -457,6 +531,8 @@ function init(){
     else if(/^[1-9]$/.test(e.key))input(+e.key);
     else if(e.key==="0"||e.key==="Delete"||e.key==="Backspace")erase();
     else if(e.key==="n"||e.key==="N")$("btn-notes").click();
+    else if((e.ctrlKey||e.metaKey)&&(e.key==="z"||e.key==="Z"))undo();
+    else if(e.key==="p"||e.key==="P")togglePause(false);
     else handled=false;
     if(handled){e.preventDefault();render();
       const el=$("board").children[sel];
