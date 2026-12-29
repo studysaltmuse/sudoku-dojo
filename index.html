@@ -28,9 +28,9 @@ main{max-width:1080px;margin:0 auto;padding:16px 20px 40px;
   display:grid;grid-template-columns:minmax(0,560px) minmax(0,1fr);gap:24px;align-items:start}
 .board-wrap{position:relative;background:var(--paper);border-radius:var(--radius-l);
   padding:16px;box-shadow:0 2px 6px rgba(0,0,0,.35),0 18px 40px rgba(0,0,0,.35)}
-.board{display:grid;grid-template-columns:repeat(9,1fr);border:3px solid var(--ink);
+.board{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));border:3px solid var(--ink);
   border-radius:4px;overflow:hidden;background:var(--cell)}
-.cell{appearance:none;border:0;border-right:1px solid var(--line);border-bottom:1px solid var(--line);
+.cell{appearance:none;min-width:0;border:0;border-right:1px solid var(--line);border-bottom:1px solid var(--line);
   background:var(--cell);aspect-ratio:1;min-height:44px;padding:0;cursor:pointer;
   font:inherit;font-size:clamp(18px,4.4vw,27px);color:#2456a6;position:relative;
   display:flex;align-items:center;justify-content:center;touch-action:manipulation}
@@ -78,8 +78,8 @@ button{font:inherit;cursor:pointer;touch-action:manipulation}
 .btn:disabled{opacity:.45;cursor:not-allowed}
 .btn:focus-visible,.pad button:focus-visible{outline:3px solid var(--shu);outline-offset:2px}
 .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
-.pad{display:grid;grid-template-columns:repeat(9,1fr);gap:6px;margin-top:14px}
-.pad button{min-height:52px;border-radius:var(--radius-s);border:1.5px solid var(--ink);
+.pad{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:6px;margin-top:14px}
+.pad button{min-height:52px;min-width:0;padding:4px 0;border-radius:var(--radius-s);border:1.5px solid var(--ink);
   background:var(--cell);font-size:20px;font-weight:700;color:var(--ink);position:relative}
 .pad button small{display:block;font-size:10px;font-weight:400;color:var(--ink-2);
   font-variant-numeric:tabular-nums}
@@ -94,7 +94,7 @@ th{color:var(--ink-2);font-weight:600}
 .hint-text{font-size:13px;color:var(--ink-2);margin:8px 0 0}
 footer{max-width:1080px;margin:0 auto;padding:0 20px 32px;color:#9fb0c2;font-size:13px}
 footer a{color:#cfd8e2}
-@media (max-width:880px){main{grid-template-columns:1fr}.cell{min-height:36px}}
+@media (max-width:880px){main{grid-template-columns:minmax(0,1fr);padding:12px 12px 32px}.cell{min-height:0}.board-wrap,.panel{padding:12px}}
 @media (prefers-reduced-motion:no-preference){
   .cell{transition:background-color .08s ease}
   .stamp.on b{animation:stamp .35s cubic-bezier(.2,1.6,.4,1)}
