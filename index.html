@@ -19,7 +19,7 @@ body{margin:0;background:var(--ink);color:var(--ink);
   font-family:"Hiragino Kaku Gothic ProN","Yu Gothic",system-ui,sans-serif;
   line-height:1.6;-webkit-tap-highlight-color:transparent}
 .skip{position:absolute;left:-9999px;top:0;background:var(--paper);padding:8px 16px;z-index:9}
-.skip:focus{left:8px;top:8px}
+.skip:focus{left:8px;top:8px;min-height:48px;display:flex;align-items:center}
 header{max-width:1080px;margin:0 auto;padding:28px 20px 4px;color:var(--paper)}
 header h1{font-family:"Hiragino Mincho ProN","Yu Mincho",serif;font-size:clamp(28px,5vw,40px);
   margin:0;letter-spacing:.14em;font-weight:600}
@@ -69,7 +69,7 @@ main{max-width:1080px;margin:0 auto;padding:16px 20px 40px;
 .stats .k{font-size:12px;color:var(--ink-2)}
 .seg{display:flex;gap:6px;flex-wrap:wrap}
 button{font:inherit;cursor:pointer;touch-action:manipulation}
-.btn{min-height:44px;padding:8px 16px;border-radius:var(--radius-s);border:1.5px solid var(--ink);
+.btn{min-height:48px;padding:8px 16px;border-radius:var(--radius-s);border:1.5px solid var(--ink);
   background:var(--paper);color:var(--ink);font-weight:600}
 .btn:hover{background:var(--paper-2)}
 .btn[aria-pressed="true"]{background:var(--ink);color:var(--paper)}
@@ -133,6 +133,7 @@ footer a{color:#cfd8e2}
       </div>
       <div class="row">
         <button class="btn" id="btn-notes" aria-pressed="false">メモ書き</button>
+        <button class="btn" id="btn-autonotes">候補を一括メモ</button>
         <button class="btn" id="btn-erase">消す</button>
         <button class="btn" id="btn-undo">ひとつ戻す</button>
         <button class="btn" id="btn-technique">手筋を教わる</button>
@@ -140,7 +141,7 @@ footer a{color:#cfd8e2}
         <button class="btn" id="btn-pause" aria-pressed="false">一時停止</button>
         <button class="btn" id="btn-copy">結果をコピー</button>
       </div>
-      <p class="hint-text">矢印キーで移動、1〜9で入力、0かDeleteで消去、Nでメモ切替、Ctrl+Zでひとつ戻す、Pで一時停止。手筋は答えを入れず、次の一手の理由だけ教えます。タブを離れると自動で一時停止します。太字は最初からある数字です。</p>
+      <p class="hint-text">矢印キーで移動、1〜9で入力、0かDeleteで消去、Nでメモ切替、Ctrl+Zでひとつ戻す、Pで一時停止。手筋は答えを入れず、次の一手の理由だけ教えます。「候補を一括メモ」は今の盤面から入る数字だけを全マスに書き込みます（ひとつ戻すで消せます）。対局中に新しい一局を押すと、盤面を捨てる確認が一度入ります。タブを離れると自動で一時停止します。太字は最初からある数字です。</p>
     </section>
     <section aria-labelledby="h-record">
       <h2 id="h-record">道場の記録</h2>
@@ -232,6 +233,19 @@ function findTechnique(values){
     if(places.length===1)return{type:"hidden",i:places[0],n,unit:u.label};
   }
   return null;
+}
+function autoNotes(puzzle,entries){
+  const values=puzzle.map((v,i)=>v||entries[i]);
+  return values.map((v,i)=>v?[]:candidates(values,i));
+}
+function dailyStreak(dailyDone,todayStr){
+  const set=new Set(dailyDone);
+  const d=new Date(todayStr+"T00:00:00");
+  const key=dt=>dt.getFullYear()+"-"+String(dt.getMonth()+1).padStart(2,"0")+"-"+String(dt.getDate()).padStart(2,"0");
+  if(!set.has(key(d)))d.setDate(d.getDate()-1); // 今日未完でも昨日までの連続は切らない
+  let streak=0;
+  while(set.has(key(d))){streak++;d.setDate(d.getDate()-1);}
+  return streak;
 }
 function rankFor(total,masterCleared){
   if(masterCleared>=1&&total>=20)return"数独名人";
@@ -372,9 +386,11 @@ function renderRecords(){
     "<tr><td>"+d.label+"</td><td>"+records.cleared[d.id]+"局</td><td>"+
     (records.best[d.id]?fmt(records.best[d.id]):"—")+"</td></tr>").join("");
   const tk=todayKey();
-  $("daily-line").textContent=records.dailyDone.includes(tk)
+  const streak=dailyStreak(records.dailyDone,tk);
+  $("daily-line").textContent=(records.dailyDone.includes(tk)
     ?"今日の一局は完走済みです。明日またどうぞ。"
-    :"今日の一局（"+tk+"）はまだです。毎日同じ盤面が全員に出ます。";
+    :"今日の一局（"+tk+"）はまだです。毎日同じ盤面が全員に出ます。")
+    +(streak>0?"　今日の一局は"+streak+"日連続完走中です。":"");
   for(const btn of $("diffs").children)
     btn.setAttribute("aria-pressed",String(btn.dataset.id===chosenDiff));
 }
@@ -455,9 +471,9 @@ function togglePause(auto){
 }
 function input(n){
   if(!game||game.done||game.paused||game.puzzle[sel]!==0)return;
+  if(notesMode&&game.entries[sel])return;
   pushHistory();
   if(notesMode){
-    if(game.entries[sel])return;
     const arr=game.notes[sel],k=arr.indexOf(n);
     if(k>=0)arr.splice(k,1);else{arr.push(n);arr.sort();}
   }else{
@@ -488,6 +504,35 @@ function hint(){
   persist();render();checkDone();render();
 }
 
+let armedNew=null,armedTimer=null;
+function requestNew(diffId,daily,btn){
+  const progress=game&&!game.done&&(game.entries.some(v=>v!==0)||game.notes.some(n=>n.length));
+  const key=diffId+":"+(daily?"daily":"free");
+  if(progress&&armedNew!==key){
+    armedNew=key;
+    const orig=btn.textContent;
+    btn.textContent="今の盤面を捨てて始める？もう一度押す";
+    msg("対局中です。もう一度押すと今の盤面を捨てて新しい一局を始めます。",true);
+    clearTimeout(armedTimer);
+    armedTimer=setTimeout(()=>{armedNew=null;btn.textContent=orig;},6000);
+    btn.dataset.orig=orig;
+    return;
+  }
+  armedNew=null;clearTimeout(armedTimer);
+  if(btn.dataset.orig)btn.textContent=btn.dataset.orig;
+  newGame(diffId,daily);
+}
+function fillAutoNotes(){
+  if(!game||game.done||game.paused)return;
+  const wrong=game.entries.findIndex((v,i)=>v&&v!==game.solution[i]);
+  if(wrong>=0){sel=wrong;render();
+    msg("まず赤い数字を直しましょう。間違った数字があると候補が狂います。",true);return;}
+  pushHistory();
+  game.notes=autoNotes(game.puzzle,game.entries);
+  const cells=game.notes.filter(n=>n.length).length;
+  persist();render();
+  msg("候補を"+cells+"マスに一括メモしました。候補が1つだけのマスからどうぞ（ひとつ戻すで消せます）。");
+}
 function init(){
   load();buildBoard();
   const diffs=$("diffs");
@@ -498,8 +543,9 @@ function init(){
     btn.addEventListener("click",()=>{chosenDiff=d.id;persist();renderRecords();});
     diffs.appendChild(btn);
   }
-  $("btn-new").addEventListener("click",()=>newGame(chosenDiff,false));
-  $("btn-daily").addEventListener("click",()=>newGame("normal",true));
+  $("btn-new").addEventListener("click",e=>requestNew(chosenDiff,false,e.currentTarget));
+  $("btn-daily").addEventListener("click",e=>requestNew("normal",true,e.currentTarget));
+  $("btn-autonotes").addEventListener("click",fillAutoNotes);
   $("btn-notes").addEventListener("click",()=>{
     notesMode=!notesMode;
     $("btn-notes").setAttribute("aria-pressed",String(notesMode));
